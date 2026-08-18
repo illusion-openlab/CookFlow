@@ -35,3 +35,5 @@ google-services.json
 
 # 构建期临时日志
 /tmp-build.log
+__pycache__/
+.pytest_cache/
