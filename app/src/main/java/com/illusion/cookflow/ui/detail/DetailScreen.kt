@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,14 +48,18 @@ fun DetailScreen(
     var tipsExpanded by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(CookFlowDimens.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
+    Column(modifier = modifier.fillMaxSize().padding(CookFlowDimens.screenPadding)) {
         ButtonChip(label = { Text("← 返回") }, onClick = onBack)
+
+        // 可滚动的内容区。主行动按钮不在里面——见下方说明。
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
 
         if (hero != null) {
             Image(
@@ -147,15 +152,19 @@ fun DetailScreen(
             }
         }
 
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Button(
-                onClick = onStartCooking,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(CookFlowDimens.navButtonHeight),
-            ) {
-                Text(text = "开始烹饪", style = PicoTheme.typography.titleLarge)
-            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // 「开始烹饪」固定在底部，不随内容滚动。
+        // 实测放在滚动区内时会被面板底边裁掉——主行动按钮首屏不可见是缺陷。
+        Button(
+            onClick = onStartCooking,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp)
+                .height(CookFlowDimens.navButtonHeight),
+        ) {
+            Text(text = "开始烹饪", style = PicoTheme.typography.titleLarge)
         }
     }
 }

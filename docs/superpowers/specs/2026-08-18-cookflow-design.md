@@ -3,7 +3,7 @@
 **日期**：2026-08-18
 **平台**：PICO OS 6 / PICO Spatial SDK 6.0（Kotlin + SpatialUI）
 **状态**：已批准，待实现计划
-**修订**：v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
+**修订**：v7 — 记录实现期发现的平台事实（见 §8.7）；v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
 
 ---
 
@@ -534,12 +534,44 @@ class CookingSession(
 - 步骤正文用 `Display` 级字号而非 `Body`——保证 1.5 米外可读
 - 上一步 / 下一步固定在底部同一位置，**不随内容长度或有无步骤图而跳动**——用户不必重新寻找按钮
 
-### 8.7 SpatialUI 约束（强制）
+### 8.7 实现期发现的平台事实（实测）
+
+这几条是在 PICO 模拟器上实跑后确认的，与 SDK 文档不一致或文档未覆盖。
+
+**1. `PageControl` 不渲染。** 在本项目布局里它不产生任何可见内容，也不占布局空间。试过显式 `colors`（含硬编码 `Color.Black`）、`enabled = true`、`dotRadius` 从 6dp 到 20dp，均无效。因此步骤圆点改为用基础元件（`Box` + `clip(CircleShape)` + `background` + `clickable`）自建的 `StepDots`，保留 §8.3 要求的「圆点 + 可点击跳转」。步骤数超过 12 时退化为只显示当前位置附近的一段。
+
+**2. `Subwindow` 与 `AlertDialog` 是独立的 spatial 窗口，`adb screencap` 抓不到。** `pico-cli capture screenshot` 只合成主窗表面，截图里看不见它们**不代表没生效**。验证必须改用窗口管理器证据：
+
+```bash
+pico-cli shell "dumpsys window windows" | grep -A4 com.illusion.cookflow
+```
+
+实测：
+
+| 组件 | 窗口类型 | 尺寸 | 与文档一致性 |
+|---|---|---|---|
+| 计时器 `Subwindow` | `ty=98` | `w=720 h=1440`（360×720dp） | ✅ 宽度固定 360dp、高度跟随主窗 |
+| 关于页 `AlertDialog` | `ty=96`, `gr=CENTER` | `w=960 h=570` | ✅ 居中 wrap-content 模态 |
+| 主窗 | `BASE_APPLICATION` | `w=2560 h=1440`（1280×720dp） | ✅ |
+
+**3. 手搓遮罩层不能替代 `AlertDialog`。** 自己用 `Box` + `background` 叠在 Browse 上时，无论透明还是 `fillPrimary`（半透明深色填充），文字都会与下层内容混在一起。必须用 SpatialUI 的 `AlertDialog`，它自带正确的系统材质背景与模态行为。
+
+**4. 布局教训**：详情页的「开始烹饪」放在 `verticalScroll` 内会被面板底边裁掉，首屏看不到主行动按钮。已改为固定底部、不随内容滚动（与 §8.6 一致）；成品图高度同时从 320dp 降到 200dp。
+
+### 8.8 SpatialUI 约束（强制）
 
 全部 2D UI 使用 SpatialUI（`com.pico.spatial.ui.*`）并包裹在 `PicoTheme` 中。**禁止 Material / Material3**（`androidx.compose.material`、`material3`、`MaterialTheme`）。
 
 已确认所需组件全部为 SpatialUI 原生提供，无需自研控件：
-`SearchField`、`ListItem`、`Chip`、`Button`、`IconButton`、`SegmentControl`、`PageControl`、`ScrollIndicator`、`CircularProgressIndicator`、`LinearProgressIndicator`、`Subwindow`、`TitleBar`、`Divider`、`Sheet`、`Snack`、`AlertDialog`。
+`SearchField`、`ListItem`、`ButtonChip`、`Badge`、`Button`、`IconButton`、`ScrollIndicator`、`CircularProgressIndicator`、`LinearProgressIndicator`、`Subwindow`、`AlertDialog`、`TitleBar`、`Divider`、`Sheet`、`Snack`。
+
+实测修正：
+
+- 非交互标签用 `Badge`——Chip 只有 `ButtonChip` / `ToggleableChip` / `RemovableChip` 三个可交互变体
+- `PageControl` 不可用（§8.7），步骤圆点自建
+- `Image` 不在 `com.pico.spatial.ui.design` 下，用 `androidx.compose.foundation.Image`（SpatialUI 在同包名提供替代实现）
+- `Subwindow` / `AlertDialog` 在 `com.pico.spatial.ui.design.windows` 而非 `.design`
+- `ScrollIndicator` 只接受 `LazyListState` / `LazyGridState` / `LazyStaggeredGridState` / `ScrollIndicatorState`，不接受 `rememberScrollState()` 的 `ScrollState`
 
 排版使用 `PicoTheme` 的 Typography 角色（`DisplayLarge/Medium/Small`、`HeadlineLarge/Medium/Small`、`TitleLarge/Medium/Small`、`LabelLarge/Medium/Small`、`BodyLarge/Medium/Small`），不硬编码字号。
 

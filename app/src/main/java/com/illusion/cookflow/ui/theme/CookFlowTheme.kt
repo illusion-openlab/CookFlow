@@ -36,6 +36,6 @@ object CookFlowDimens {
     /** 卡片图片区固定高宽比，避免不同原图比例把网格撑得参差。 */
     val cardImageHeight: Dp = 158.dp
 
-    val heroImageHeight: Dp = 320.dp
+    val heroImageHeight: Dp = 200.dp
     val stepImageHeight: Dp = 280.dp
 }

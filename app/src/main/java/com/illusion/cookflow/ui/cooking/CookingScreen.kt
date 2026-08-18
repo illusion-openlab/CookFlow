@@ -1,5 +1,11 @@
 package com.illusion.cookflow.ui.cooking
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,8 +26,6 @@ import com.illusion.cookflow.domain.TimerState
 import com.illusion.cookflow.ui.theme.CookFlowDimens
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonChip
-import com.pico.spatial.ui.design.PageControl
-import com.pico.spatial.ui.design.PageControlDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
@@ -67,11 +71,10 @@ fun CookingScreen(
         ) {
             // 步骤数最多 37，超过 PageControl 默认上限 9 时点会自动缩小，
             // 这是组件的既定降级行为，可接受
-            PageControl(
+            StepDots(
+                total = steps.size,
                 currentIndex = index,
-                onClickAction = { session.goTo(it) },
-                totalDots = steps.size,
-                colors = PageControlDefaults.pageControlColors(),
+                onSelect = { session.goTo(it) },
             )
             Text(
                 text = "第${index + 1}步 / 共${steps.size}步",
@@ -122,3 +125,58 @@ fun CookingScreen(
         )
     }
 }
+
+/**
+ * 步骤进度圆点，可点击跳转。
+ *
+ * 这里没有用 SpatialUI 的 PageControl：实测在 PICO 模拟器上它不渲染任何
+ * 内容，也不占布局空间（试过显式 colors、enabled、以及 dotRadius 从 6dp
+ * 到 20dp）。spec §8.3 要求「圆点 + 可点击跳转」，因此用基础元件自建。
+ *
+ * 步骤数最多可达 37，圆点会挤在一行里，因此超过 MAX_DOTS 时退化为
+ * 只显示当前位置附近的一段窗口。
+ */
+@Composable
+private fun StepDots(
+    total: Int,
+    currentIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val window = dotWindow(total, currentIndex)
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(DOT_SPACING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        window.forEach { position ->
+            val selected = position == currentIndex
+            Box(
+                modifier = Modifier
+                    .size(if (selected) DOT_SIZE_SELECTED else DOT_SIZE)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) {
+                            PicoTheme.colorScheme.labelPrimary
+                        } else {
+                            PicoTheme.colorScheme.labelSecondary
+                        }
+                    )
+                    .clickable { onSelect(position) },
+            )
+        }
+    }
+}
+
+/** 圆点太多时只显示当前位置附近的一段。 */
+private fun dotWindow(total: Int, currentIndex: Int): IntRange {
+    if (total <= MAX_DOTS) return 0 until total
+    val half = MAX_DOTS / 2
+    val start = (currentIndex - half).coerceIn(0, total - MAX_DOTS)
+    return start until (start + MAX_DOTS)
+}
+
+private const val MAX_DOTS = 12
+private val DOT_SIZE = 10.dp
+private val DOT_SIZE_SELECTED = 16.dp
+private val DOT_SPACING = 12.dp
