@@ -53,7 +53,10 @@ dependencies {
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
     testImplementation(libs.junit)
+    // 单测里平台自带的 org.json 是 stub（Method not mocked），补一个真实实现。
+    // 纯 Java 库，不会引入被排除的 Compose 产物。
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     debugImplementation(libs.androidx.ui.tooling.preview)
