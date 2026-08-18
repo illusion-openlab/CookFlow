@@ -3,7 +3,7 @@
 **日期**：2026-08-18
 **平台**：PICO OS 6 / PICO Spatial SDK 6.0（Kotlin + SpatialUI）
 **状态**：已批准，待实现计划
-**修订**：v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
+**修订**：v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
 
 ---
 
@@ -172,7 +172,7 @@ HowToCook 采用 **Unlicense**（公有领域声明），法律上无署名要�
 
 `tools/build_recipe_db.py`。输入 HowToCook 仓库，输出：
 
-- `app/src/main/assets/cookflow.db`（SQLite）
+- `app/src/main/assets/recipes.json`（274 KB，全部 181 道菜）
 - `app/src/main/assets/images/`（WebP 图片）
 - `build_report.md`（人工抽查用）
 
@@ -323,39 +323,60 @@ longWait 步骤不计入 total，改在详情页单独标注（例：「另需�
 
 `longWait` 是独立布尔标记而非时长：给「冷藏过夜」弹倒计时是荒谬的，这类步骤只显示等待提示文案。
 
-### 4.8 输出结构
+### 4.8 输出结构：单个 JSON asset
 
-```sql
-CREATE TABLE recipe(
-  id          TEXT PRIMARY KEY,   -- 由分类+菜名生成的稳定 slug
-  name        TEXT,               -- 搜索用
-  category    TEXT,               -- meat_dish / vegetable_dish / ...
-  brief       TEXT,
-  difficulty  INT,                -- 1-5（★ 数量）
-  calories    REAL,
-  ing_names   TEXT,               -- 空格分隔，搜索用
-  steps       INT,                -- 步骤数，列表展示
-  total       INT,                -- 预计总时长（秒），见 §4.6
-  has_image   INT,                -- 0/1；本期恒为 1（筛选条件），保留字段以支持后续放量
-  json        TEXT                -- 完整 Recipe 序列化，详情页读
-);
-CREATE INDEX idx_name ON recipe(name);
-CREATE INDEX idx_category ON recipe(category);
+**实测：181 道菜的运行期 JSON 仅 274 KB。** 为 274 KB 引入 Room + KSP 注解处理 + assets 拷库 + DB 版本管理是过度设计，因此**不使用 SQLite/Room**。
+
+（v1–v3 的 SQLite/FTS5 方案是在数据量为 2,000–24,000 道时定的；数据量降到 181 后该方案不再成立。）
+
+构建产物：
+
+```
+app/src/main/assets/
+├── recipes.json                 # 274 KB，全部 181 道菜
+└── images/
+    ├── thumb/{id}.webp          # 320px 成品图缩略图
+    ├── hero/{id}.webp           # 800px 成品图
+    └── step/{id}_{n}.webp       # 800px 步骤图
 ```
 
-列表页只查除 `json` 外的列；点进详情才反序列化 `json`。
+`recipes.json` 结构（顶层为数组，字段名简短以压体积）：
 
----
+```json
+[{
+  "id": "meat_dish__gong_bao_ji_ding",
+  "name": "宫保鸡丁",
+  "cat": "meat_dish",
+  "brief": "……",
+  "diff": 3,
+  "cal": 385.0,
+  "tools": ["鸡胸肉", "花生"],
+  "amounts": [{"n": "鸡胸肉", "w": "300g"}],
+  "steps": [{"t": "热锅下油", "d": null, "img": null},
+            {"t": "小火翻炒 3 分钟", "d": 180, "img": "step/meat_dish__gong_bao_ji_ding_2.webp"}],
+  "tips": ["……"],
+  "hero": "hero/meat_dish__gong_bao_ji_ding.webp",
+  "thumb": "thumb/meat_dish__gong_bao_ji_ding.webp",
+  "total": 900,
+  "longWait": false
+}]
+```
+
+`id` 为 `{分类}__{菜名的 ASCII slug}`，构建期生成并保证唯一与稳定（菜名含中文，slug 用拼音或哈希后缀消歧；构建期断言无重复）。
+
+`total` 与 `longWait` 在构建期算好（§4.6、§4.7），运行期不重算。
+
+**运行期加载**：应用启动时一次性读取并反序列化为 `List<Recipe>` 常驻内存（274 KB 的解析开销可忽略）。图片按需从 assets 解码，不预载。
 
 ## 5. 搜索策略
 
-**用 `LIKE`，不用 FTS5。**
+### 5.1 内存过滤
 
-理由：FTS5 默认 `unicode61` 分词器无法切分中文；`trigram` 分词器在桌面 SQLite 3.45 可用，但 **Android 内置 SQLite 版本随 OS 变化，不可依赖**。
+181 道菜常驻内存，搜索即对 `List<Recipe>` 做过滤——无需数据库、无需索引。
 
-`LIKE` 在 24,000 行上实测最坏 25 ms（`%番茄炒蛋%`），最好 0.3 ms。**本数据源仅 181 行，性能余量极大。**
+匹配规则：查询串对 `name` 与 `tools`（原料名）做**包含匹配**（`contains`，忽略大小写）。命中 `name` 的排在命中 `tools` 的之前。
 
-同时匹配 `name` 与 `ing_names`，菜名命中排前。
+（v1–v3 关于「SQLite `LIKE` vs FTS5 中文分词」的整节讨论随数据层更换一并作废——中文分词问题在内存 `contains` 匹配下根本不存在。）
 
 ### 5.2 分类浏览：隐藏被掏空的类目
 
@@ -397,6 +418,8 @@ data class Recipe(
     val steps: List<Step>,
     val tips: List<String>,
     val heroImage: String?,           // assets 相对路径；本期恒非空，可空仅为缺图防御
+    val totalSeconds: Int,            // 构建期算好，见 §4.6
+    val hasLongWait: Boolean,         // 该菜是否含 longWait 步骤
 )
 
 data class Ingredient(val name: String, val amount: String)
@@ -409,6 +432,7 @@ data class Step(
     val imageRef: String?,            // assets 相对路径，null = 该步无图
 )
 
+// RecipeSummary 由 Recipe 在内存中投影得出，不单独持久化
 data class RecipeSummary(
     val id: String,
     val name: String,
@@ -528,11 +552,11 @@ Cookbook/
 │   └── 2026-08-18-cookflow-design.md
 └── app/src/main/
     ├── assets/
-    │   ├── cookflow.db             # 构建产物
+    │   ├── recipes.json            # 构建产物，274 KB
     │   └── images/{thumb,hero,step}/
     └── java/…/cookflow/
         ├── platform/               # SpatialApplication, LaunchActivity, mainApp DSL
-        ├── data/                   # RecipeDao, RecipeDatabase, RecipeRepository, AssetImageLoader
+        ├── data/                   # RecipeJsonLoader, RecipeRepository, AssetImageLoader
         ├── domain/                 # Recipe, Step, Ingredient, CookingSession, TimerState
         ├── nav/                    # Route, CookFlowNav 状态持有者
         └── ui/
@@ -551,7 +575,7 @@ Cookbook/
 
 | 情形 | 行为 |
 |---|---|
-| assets DB 打开 / 读取失败 | 全屏错误态 + 重试按钮。**不静默显示空列表** |
+| `recipes.json` 缺失 / 解析失败 | 全屏错误态 + 重试按钮。**不静默显示空列表** |
 | 图片文件缺失或解码失败 | 退化为纯排版卡片，**不显示破图占位符**。本期不应发生（筛选保证有图），属构建产物损坏的防御 |
 | 搜索无结果 | 空态引导（`试试搜「土豆」`） |
 | 菜谱步骤为空 | 运行期 defensive check（构建期已保证非空，但不裸奔） |
@@ -571,13 +595,13 @@ Cookbook/
 - **章节解析**：缺失 `## 计算` / `## 附加内容` 时不崩溃（分别有 22% / 37% 的菜谱缺失）
 - **回归断言**：全量跑完后断言 `368 个 Markdown 解析成功、0 失败`；筛选后断言 `181 道入库、355 张图片处理成功`。任何解析失败即构建失败
 - **图片判定三陷阱**（§4.2）各有专项用例：flat 布局不扫父目录、递归发现 `imges/` 子目录、外链引用不计入有图
-- 输出 DB 的 schema、行数、图片文件数
+- 输出 `recipes.json` 的条数、字段完整性、`id` 唯一性、图片文件数与引用一致性
 
 ### 11.2 JVM 单元测试
 
 - `CookingSession`：步骤边界（首步 prev 无效、末步 next 进 Done）、Timer 自动启动条件、`longWait` 不启动 Timer、切步取消旧 Timer、`dispose()` 真正取消协程
 - 时长格式化（`mm:ss`、`约35分钟`）
-- `RecipeRepository`：搜索命中、空结果、`LIKE` 转义、按分类筛选
+- `RecipeRepository`：搜索命中（菜名优先于原料名）、空结果、按分类筛选、类目数 <5 被隐藏
 - `RecipeSummary` 映射：`has_image=0` 时 `thumbnail` 为 null（缺图防御路径）
 
 ### 11.3 运行期验证
@@ -596,11 +620,11 @@ PICO 模拟器实跑，逐界面截图取证，走 `spatial-app-dev-workflow`：
 |---|---|---|
 | **菜谱仅 181 道** | 搜索冷门菜会落空 | 接受（用户决定优先视觉统一）。空态给出引导。放量路径见 §4.5 |
 | **早餐/调料类目被掏空**（1 道 / 3 道） | 分类浏览不可用 | 只显示菜谱数 ≥5 的类目，隐藏这两类；其 4 道菜仍可搜到。见 §5.2 |
-| HowToCook 上游更新可能改格式 | 重跑构建可能失败 | 构建脚本断言「368 个 Markdown 全成功、181 道入库、355 张图」，格式或内容变动会立即暴露而非静默丢数据 |
+| HowToCook 上游更新可能改格式 | 重跑构建可能失败 | 构建脚本断言「368 个 Markdown 全成功、181 道入库、355 张图、id 无重复」，格式或内容变动会立即暴露而非静默丢数据 |
 | 图片依赖 GitHub LFS 端点 | 构建期可能取不到图 | 仅构建期依赖，运行期全离线。取图失败则该菜不入库并在 `build_report.md` 报告，不静默降级 |
 | APK 增大约 20 MB（图片） | 下载体积 | 接受。已用双尺寸 WebP 从 135 MB 压到约 20 MB |
 | 超长步骤（1.0% >120 字） | 步骤屏拥挤 | 可滚动卡片 + ScrollIndicator，**不截断** |
-| Android 内置 SQLite 版本不定 | FTS5 trigram 不可靠 | 已改用 `LIKE`，181 行性能余量极大 |
+| 脚手架排除了上游 Compose 产物 | 加依赖可能引入重复类 | `app/build.gradle.kts` 的 `resolutionStrategy.exclude` 块**不可删改**；不得引入传递依赖 `androidx.compose.foundation`/`ui` 的库 |
 | Spatial Editor 安装不完整 | 不影响本期 | 已记录；加 3D 内容前需 `pico-cli editor install -y` |
 | 中文数字时间形式繁多 | 部分 Timer 漏抽 | 覆盖 `半`、一二两三…十等高频形式；漏抽退化为无 Timer 的普通步骤，不崩溃 |
 
