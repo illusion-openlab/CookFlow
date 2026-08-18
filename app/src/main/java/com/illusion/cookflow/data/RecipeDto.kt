@@ -14,7 +14,7 @@ class RecipeParseException(message: String, cause: Throwable? = null) :
 /**
  * recipes.json 的反序列化。
  *
- * 用平台自带的 org.json：零新增依赖，结构固定且只有 274 KB。
+ * 用平台自带的 org.json：零新增依赖，结构固定且只有 362 KB。
  * 字段名在构建期就压短了（t/d/lw/img），映射在此处一次性完成。
  */
 object RecipeDto {

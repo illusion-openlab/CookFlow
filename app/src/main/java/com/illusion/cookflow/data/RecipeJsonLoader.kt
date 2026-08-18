@@ -7,7 +7,7 @@ import java.io.IOException
 /**
  * 从 assets 读取 recipes.json。
  *
- * 274 KB，一次性全量读入内存。失败时抛 RecipeParseException，
+ * 362 KB，一次性全量读入内存。失败时抛 RecipeParseException，
  * 由上层显示错误态——绝不静默返回空列表（spec §10）。
  */
 class RecipeJsonLoader(private val assets: AssetManager) {

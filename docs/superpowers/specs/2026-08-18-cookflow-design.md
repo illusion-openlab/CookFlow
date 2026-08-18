@@ -3,7 +3,7 @@
 **日期**：2026-08-18
 **平台**：PICO OS 6 / PICO Spatial SDK 6.0（Kotlin + SpatialUI）
 **状态**：已批准，待实现计划
-**修订**：v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
+**修订**：v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
 
 ---
 
@@ -172,7 +172,7 @@ HowToCook 采用 **Unlicense**（公有领域声明），法律上无署名要�
 
 `tools/build_recipe_db.py`。输入 HowToCook 仓库，输出：
 
-- `app/src/main/assets/recipes.json`（274 KB，全部 181 道菜）
+- `app/src/main/assets/recipes.json`（362 KB，全部 181 道菜）
 - `app/src/main/assets/images/`（WebP 图片）
 - `build_report.md`（人工抽查用）
 
@@ -264,10 +264,12 @@ GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/Anduin2017/HowToCoo
 | 用途 | 规格 | 张数 | 单张均值 | 总计 | 单张解码内存 |
 |---|---|---|---|---|---|
 | 网格卡片缩略图 | 320px 宽 WebP q80 | 181（每菜一张成品图） | 15 KB | **2.7 MB** | 0.3 MB |
-| 详情页成品图 + 步骤图 | 800px 宽 WebP q80 | 354（全部） | 49 KB | **17.3 MB** | 1.9 MB |
-| | | | | **合计约 20 MB** | |
+| 详情页成品图 + 步骤图 | 800px 宽 WebP q80 | 294（181 成品图 + 113 步骤图） | 49 KB | **14.9 MB** | 1.9 MB |
+| | | | | **实测合计 18 MB** | |
 
 缩略图只为每道菜的成品图生成——步骤图从不出现在网格里，不需要缩略图。
+
+实测产物：`thumb` 181 张 3.2 MB、`hero` 181 张 9.8 MB、`step` 113 张 5.0 MB，合计 **18 MB**。被步骤引用的图是 113 张（少于「有步骤图的菜谱 56 道」乘以平均张数，因为每步只取第一张引用图）。
 
 原图 354 张共约 134 MB（均值 371 KB，最大 973 KB），必须重编码。800px q80 的画质已肉眼验证，在 VR 面板上清晰充分。
 
@@ -327,7 +329,7 @@ longWait 步骤不计入 total，改在详情页单独标注（例：「另需�
 
 ### 4.8 输出结构：单个 JSON asset
 
-**实测：181 道菜的运行期 JSON 仅 274 KB。** 为 274 KB 引入 Room + KSP 注解处理 + assets 拷库 + DB 版本管理是过度设计，因此**不使用 SQLite/Room**。
+**实测：181 道菜的运行期 JSON 为 362 KB。** 为 362 KB 引入 Room + KSP 注解处理 + assets 拷库 + DB 版本管理是过度设计，因此**不使用 SQLite/Room**。
 
 （v1–v3 的 SQLite/FTS5 方案是在数据量为 2,000–24,000 道时定的；数据量降到 181 后该方案不再成立。）
 
@@ -335,7 +337,7 @@ longWait 步骤不计入 total，改在详情页单独标注（例：「另需�
 
 ```
 app/src/main/assets/
-├── recipes.json                 # 274 KB，全部 181 道菜
+├── recipes.json                 # 362 KB，全部 181 道菜
 └── images/
     ├── thumb/{id}.webp          # 320px 成品图缩略图
     ├── hero/{id}.webp           # 800px 成品图
@@ -368,7 +370,7 @@ app/src/main/assets/
 
 `total` 与 `longWait` 在构建期算好（§4.6、§4.7），运行期不重算。
 
-**运行期加载**：应用启动时一次性读取并反序列化为 `List<Recipe>` 常驻内存（274 KB 的解析开销可忽略）。图片按需从 assets 解码，不预载。
+**运行期加载**：应用启动时一次性读取并反序列化为 `List<Recipe>` 常驻内存（362 KB 的解析开销可忽略）。图片按需从 assets 解码，不预载。
 
 ## 5. 搜索策略
 
@@ -554,7 +556,7 @@ Cookbook/
 │   └── 2026-08-18-cookflow-design.md
 └── app/src/main/
     ├── assets/
-    │   ├── recipes.json            # 构建产物，274 KB
+    │   ├── recipes.json            # 构建产物，362 KB
     │   └── images/{thumb,hero,step}/
     └── java/…/cookflow/
         ├── platform/               # SpatialApplication, LaunchActivity, mainApp DSL
@@ -595,7 +597,7 @@ Cookbook/
 - **Markdown 清洗**：代码块整块删除、`**粗体**` 保留文字、`>` 引用去除、图片引用抽出为 `imageRef`、链接保留文字
 - **纯图片步骤并入前一步**
 - **章节解析**：缺失 `## 计算` / `## 附加内容` 时不崩溃（分别有 22% / 37% 的菜谱缺失）
-- **回归断言**：全量跑完后断言 `368 个 Markdown 解析成功、0 失败`；筛选后断言 `181 道入库、354 张图片处理成功、菜名唯一`。任何解析失败即构建失败
+- **回归断言**：全量跑完后断言 `368 个 Markdown 解析成功、0 失败`；筛选后断言 `181 道入库、294 张图片处理成功、菜名唯一`。任何解析失败即构建失败
 - **图片判定三陷阱**（§4.2）各有专项用例：flat 布局不扫父目录、递归发现 `imges/` 子目录、外链引用不计入有图
 - 输出 `recipes.json` 的条数（181）、字段完整性、`id` 唯一性、菜名唯一性、图片文件数（354）与引用一致性
 
@@ -624,7 +626,7 @@ PICO 模拟器实跑，逐界面截图取证，走 `spatial-app-dev-workflow`：
 | **早餐/调料类目被掏空**（1 道 / 3 道） | 分类浏览不可用 | 只显示菜谱数 ≥5 的类目，隐藏这两类；其 4 道菜仍可搜到。见 §5.2 |
 | HowToCook 上游更新可能改格式 | 重跑构建可能失败 | 构建脚本断言「368 个 Markdown 全成功、181 道入库、354 张图、id 无重复」，格式或内容变动会立即暴露而非静默丢数据 |
 | 图片依赖 GitHub LFS 端点 | 构建期可能取不到图 | 仅构建期依赖，运行期全离线。取图失败则该菜不入库并在 `build_report.md` 报告，不静默降级 |
-| APK 增大约 20 MB（图片） | 下载体积 | 接受。已用双尺寸 WebP 从 135 MB 压到约 20 MB |
+| APK 增大 18 MB（图片） | 下载体积 | 接受。已用双尺寸 WebP 压缩，实测 18 MB |
 | 超长步骤（p99 达 148 字，最长 417 字） | 步骤屏拥挤 | 可滚动卡片 + ScrollIndicator，**不截断** |
 | 脚手架排除了上游 Compose 产物 | 加依赖可能引入重复类 | `app/build.gradle.kts` 的 `resolutionStrategy.exclude` 块**不可删改**；不得引入传递依赖 `androidx.compose.foundation`/`ui` 的库 |
 | Spatial Editor 安装不完整 | 不影响本期 | 已记录；加 3D 内容前需 `pico-cli editor install -y` |
