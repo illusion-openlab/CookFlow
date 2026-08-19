@@ -509,6 +509,7 @@ const val TIMER_DEFAULT_SECONDS = 5 * 60
 - **预填值来源**：打开窗口时由烹饪页把当前步骤的 `durationSeconds` 通过 Bundle 传入；该步没有可解析时长、或属于 `longWait` 时用 `TIMER_DEFAULT_SECONDS`（5 分钟）。给「冷藏过夜」摆 8 小时倒计时没有实用意义。
 - 计时实现为**单个 1 秒 tick 的 coroutine**，不是每帧回调
 - `reset()` 回到 `Ready` 并保留上一次的总时长；`restart()` 用于归零后再计一段
+- 窗口内提供「关闭」按钮，调用**无参**的 `spatialNavigator.closeWindowContainer()`——这是容器关闭自身的唯一方式
 - `dispose()` 必须在窗口关闭时调用（`DisposableEffect`）
 
 **多个计时器互不干扰**已由单测锁定：两个计时器并行计数、暂停其一不影响另一。

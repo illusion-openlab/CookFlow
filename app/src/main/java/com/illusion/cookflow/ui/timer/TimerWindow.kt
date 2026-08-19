@@ -33,6 +33,7 @@ import com.pico.spatial.ui.design.ButtonChip
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 
 /** 计时器窗口的 WindowContainer id，需与 AndroidManifest 中的声明一致。 */
 const val TIMER_WINDOW_ID = "CookFlowTimerWindow"
@@ -59,6 +60,7 @@ fun TimerWindow(bundle: Bundle? = null) {
         ?: TIMER_DEFAULT_SECONDS
     val label = bundle?.getString(TIMER_ARG_LABEL).orEmpty()
 
+    val spatialNavigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
     val timer = remember(prefill) { KitchenTimer(prefill, scope) }
     DisposableEffect(timer) {
@@ -161,8 +163,19 @@ fun TimerWindow(bundle: Bundle? = null) {
             TimerState.Idle -> Unit
         }
 
-        if (state !is TimerState.Ready) {
-            ButtonChip(label = { Text("重新设定") }, onClick = { timer.reset() })
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state !is TimerState.Ready) {
+                ButtonChip(label = { Text("重新设定") }, onClick = { timer.reset() })
+            }
+            // 关掉这个计时器窗口。无参 closeWindowContainer() 关的是当前容器，
+            // 这也是唯一能关掉自身的方式（见 SDK 的 open-or-close 文档）。
+            ButtonChip(
+                label = { Text("关闭") },
+                onClick = { spatialNavigator.closeWindowContainer() },
+            )
         }
     }
 }
