@@ -13,6 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
+import tech.illusion.cookflow.data.TimerAlarm
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -46,6 +50,7 @@ const val TIMER_ARG_LABEL = "label"
 
 private const val RING_SIZE_DP = 220
 private const val FIVE_MINUTES = 5 * 60
+private const val MILLIS_PER_SECOND = 1_000L
 
 /**
  * 一个独立窗口 = 一个计时器。
@@ -68,6 +73,26 @@ fun TimerWindow(bundle: Bundle? = null) {
         onDispose { timer.dispose() }
     }
     val state by timer.state.collectAsState()
+
+    val assets = LocalContext.current.assets
+    val alarm = remember(assets) { TimerAlarm(assets) }
+    DisposableEffect(alarm) {
+        // 硬规则：MediaPlayer 必须释放，否则窗口关了声音还在响
+        onDispose { alarm.stop() }
+    }
+
+    // 计时归零就响铃。厨房有噪音、人可能背对面板，视觉提示不够。
+    // 超过 MAX_RING_SECONDS 自动停，避免用户走开后一直吵。
+    val finished = state is TimerState.Finished
+    LaunchedEffect(finished) {
+        if (!finished) {
+            alarm.stop()
+            return@LaunchedEffect
+        }
+        alarm.start()
+        delay(TimerAlarm.MAX_RING_SECONDS * MILLIS_PER_SECOND)
+        alarm.stop()
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -103,7 +128,8 @@ fun TimerWindow(bundle: Bundle? = null) {
         }
 
         // 时长可调：预填只是建议值，火力和锅具不同结果差很多。
-        // 分两行而不是挤成一行六个：420dp 宽的窗口放不下六个 chip。
+        // 顺序按使用频率排：秒级微调最常用（爆香、焯水），5 分钟级最少用。
+        // 每对都是「加」在前——调长比调短常见。
         if (state.isAdjustable) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -114,34 +140,33 @@ fun TimerWindow(bundle: Bundle? = null) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ButtonChip(
-                        label = { Text("−5分") },
-                        onClick = { timer.adjust(-FIVE_MINUTES) },
+                        label = { Text("+10秒") },
+                        onClick = { timer.adjust(TIMER_FINE_STEP_SECONDS) },
                     )
                     ButtonChip(
-                        label = { Text("−1分") },
-                        onClick = { timer.adjust(-TIMER_STEP_SECONDS) },
+                        label = { Text("−10秒") },
+                        onClick = { timer.adjust(-TIMER_FINE_STEP_SECONDS) },
                     )
                     ButtonChip(
                         label = { Text("+1分") },
                         onClick = { timer.adjust(TIMER_STEP_SECONDS) },
                     )
                     ButtonChip(
-                        label = { Text("+5分") },
-                        onClick = { timer.adjust(FIVE_MINUTES) },
+                        label = { Text("−1分") },
+                        onClick = { timer.adjust(-TIMER_STEP_SECONDS) },
                     )
                 }
-                // 秒级细调：爆香、焯水这类短工序差 10 秒就是差很多
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ButtonChip(
-                        label = { Text("−10秒") },
-                        onClick = { timer.adjust(-TIMER_FINE_STEP_SECONDS) },
+                        label = { Text("+5分") },
+                        onClick = { timer.adjust(FIVE_MINUTES) },
                     )
                     ButtonChip(
-                        label = { Text("+10秒") },
-                        onClick = { timer.adjust(TIMER_FINE_STEP_SECONDS) },
+                        label = { Text("−5分") },
+                        onClick = { timer.adjust(-FIVE_MINUTES) },
                     )
                 }
             }
@@ -158,7 +183,7 @@ fun TimerWindow(bundle: Bundle? = null) {
                     color = PicoTheme.colorScheme.labelPrimary,
                     textAlign = TextAlign.Center,
                 )
-                PrimaryAction("再计 1 分钟") { timer.restart() }
+                PrimaryAction("再计 1 分钟") { alarm.stop(); timer.restart() }
             }
             TimerState.Idle -> Unit
         }
@@ -168,13 +193,16 @@ fun TimerWindow(bundle: Bundle? = null) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (state !is TimerState.Ready) {
-                ButtonChip(label = { Text("重新设定") }, onClick = { timer.reset() })
+                ButtonChip(label = { Text("重新设定") }, onClick = { alarm.stop(); timer.reset() })
             }
             // 关掉这个计时器窗口。无参 closeWindowContainer() 关的是当前容器，
             // 这也是唯一能关掉自身的方式（见 SDK 的 open-or-close 文档）。
             ButtonChip(
                 label = { Text("关闭") },
-                onClick = { spatialNavigator.closeWindowContainer() },
+                onClick = {
+                    alarm.stop()
+                    spatialNavigator.closeWindowContainer()
+                },
             )
         }
     }

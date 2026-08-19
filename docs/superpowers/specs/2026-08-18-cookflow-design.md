@@ -3,7 +3,7 @@
 **日期**：2026-08-18
 **平台**：PICO OS 6 / PICO Spatial SDK 6.0（Kotlin + SpatialUI）
 **状态**：已批准，待实现计划
-**修订**：v9 — 详情页加步骤预览；修复项目符号解析（19% 菜谱原料丢失）（见 §15）；v8 — 计时器重构为独立 WindowContainer、可多个并存、手动开始、时长可调；修复复合中文数字解析；卡片去掉食材标签（见 §14）；v7 — 记录实现期发现的平台事实（见 §8.7）；v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
+**修订**：v10 — 计时结束铃声、按钮顺序按使用频率、修复 reset 丢失时长（见 §16）；v9 — 详情页加步骤预览；修复项目符号解析（19% 菜谱原料丢失）（见 §15）；v8 — 计时器重构为独立 WindowContainer、可多个并存、手动开始、时长可调；修复复合中文数字解析；卡片去掉食材标签（见 §14）；v7 — 记录实现期发现的平台事实（见 §8.7）；v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
 
 ---
 
@@ -510,6 +510,8 @@ const val TIMER_DEFAULT_SECONDS = 5 * 60
 - 计时实现为**单个 1 秒 tick 的 coroutine**，不是每帧回调
 - `reset()` 回到 `Ready` 并保留上一次的总时长；`restart()` 用于归零后再计一段
 - 窗口内提供「关闭」按钮，调用**无参**的 `spatialNavigator.closeWindowContainer()`——这是容器关闭自身的唯一方式
+- **计时归零响铃**，循环播放至用户确认或 60 秒上限（见 §16.1）
+- 时长调节按钮顺序按使用频率：第一排 `+10秒 −10秒 +1分 −1分`、第二排 `+5分 −5分`。每对「加」在前——调长比调短常见
 - `dispose()` 必须在窗口关闭时调用（`DisposableEffect`）
 
 **多个计时器互不干扰**已由单测锁定：两个计时器并行计数、暂停其一不影响另一。
@@ -789,4 +791,54 @@ Markdown 的三种项目符号 `-` `*` `+` 都合法，而 **19%（34 道）菜�
 `§14.4`（复合中文数字）与 `§15.2`（项目符号）都是**用户在真机上看界面才发现的**，而单元测试和 fixture 全绿——因为 fixture 是我按自己的假设写的，恰好只用了 `-` 和阿拉伯数字。
 
 对策已落地：全量回归测试不再只断言「368 个文件解析成功」，而是断言**字段覆盖率**（有原料 368、含可计时步骤 326）。覆盖率一掉就会失败，而不是静默丢数据。
+
+---
+
+## 16. v10 变更
+
+### 16.1 计时结束铃声
+
+厨房有油烟机噪音、人可能背对面板或低头切菜，**只有视觉提示是不够的**。
+
+**实现选择：标准 Android `MediaPlayer` + 内置合成音频**，不用 SpatialUI 的音效播放器。理由：
+
+- `SpatialAudioEffectPlayer` 只有 `playSystem(SpatialSoundEffect)`，内置音效都是短促的 UI 提示音、**没有循环能力**
+- SDK 文档明确不建议在非用户触发的逻辑里播内置音效，而计时结束恰恰不是用户触发的
+- ECS 空间音频（`ObjectAudioComponent` 等）对一个 2D 面板应用是过度设计，也违反本项目的「不使用 ECS」约束
+
+**音频资源自己合成**（`tools/make_alarm_sound.py`）：16-bit 单声道 22.05kHz WAV，48 KB，1.12 秒循环单元 = 三声 880Hz 短鸣 + 停顿。自己生成而非用第三方素材，避免额外授权问题；「三声一组」的节奏与手机通知的单声区分开，一听就知道是计时器。
+
+**行为**：
+- 归零即响，`isLooping = true`，**循环到用户确认**——这是实体厨房定时器的行为，一声「叮」在噪音里听不见
+- 超过 `MAX_RING_SECONDS`（60 秒）自动停，避免用户走开后一直吵
+- 任何用户操作（再计 1 分钟 / 重新设定 / 关闭）立即停铃
+- `AudioAttributes` 用 `USAGE_ALARM` + `CONTENT_TYPE_SONIFICATION`，系统按闹铃通道路由（走闹铃音量、不受媒体静音影响）
+- `MediaPlayer` 必须在 `DisposableEffect.onDispose` 里 release，否则窗口关了声音还在响
+- 音频初始化失败只是没声音，不让计时器崩——视觉提示仍在
+
+**已实测验证**（`dumpsys audio`）：
+
+```
+piid:743  package:tech.illusion.cookflow  type:android.media.MediaPlayer
+          state:started  usage=USAGE_ALARM  content=CONTENT_TYPE_SONIFICATION
+          sampleRate=22050  stream: STREAM_ALARM(4)
+```
+
+60 秒后再查，`state:started` 的 MediaPlayer 归零，自动停止生效。
+
+### 16.2 修复 `reset()` 丢失用户设定的时长
+
+`TimerState.Finished` 不携带时长，原实现只看当前状态：
+
+```kotlin
+TimerState.Idle, TimerState.Finished -> TIMER_DEFAULT_SECONDS   // 错：跳回 5 分钟
+```
+
+于是计时响完之后按「重新设定」会跳到 5:00，而不是回到用户刚才设的时间。真机实测发现（一个 10 秒的计时器结束后显示成 05:00）。
+
+修法：`KitchenTimer` 单独记 `lastTotalSeconds`，在 `startTicking()` 与 `adjust()` 的 Ready 分支更新它，`reset()` 只读它。四个新测试锁定：结束后重置、调整后重置、`restart()` 后重置。
+
+### 16.3 时长调节按钮按使用频率排序
+
+第一排 `+10秒 −10秒 +1分 −1分`，第二排 `+5分 −5分`。秒级微调最常用（爆香、焯水），5 分钟级最少用；每对「加」在前，因为调长比调短常见。
 

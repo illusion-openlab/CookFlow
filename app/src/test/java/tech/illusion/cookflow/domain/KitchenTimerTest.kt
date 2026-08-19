@@ -176,6 +176,41 @@ class KitchenTimerTest {
     }
 
     @Test
+    fun `reset after finishing restores the duration the user set`() = runTest {
+        // Finished 不携带时长。只看当前状态的话会跳回默认 5 分钟，
+        // 而不是回到用户刚才设的时间——实测在真机上踩到过。
+        val t = timer(TIMER_MIN_SECONDS)
+        t.start()
+        advanceTimeBy(TIMER_MIN_SECONDS * 1_000L + 100)
+        assertEquals(TimerState.Finished, t.state.value)
+        t.reset()
+        assertEquals(TimerState.Ready(TIMER_MIN_SECONDS), t.state.value)
+        t.dispose()
+    }
+
+    @Test
+    fun `reset remembers an adjusted duration`() = runTest {
+        val t = timer(120)
+        t.adjust(TIMER_STEP_SECONDS)          // -> 180
+        t.start()
+        advanceTimeBy(5_100)
+        t.reset()
+        assertEquals(TimerState.Ready(180), t.state.value)
+        t.dispose()
+    }
+
+    @Test
+    fun `reset after restart keeps the restart duration`() = runTest {
+        val t = timer(TIMER_MIN_SECONDS)
+        t.start()
+        advanceTimeBy(TIMER_MIN_SECONDS * 1_000L + 100)
+        t.restart()                            // -> Running(60, 60)
+        t.reset()
+        assertEquals(TimerState.Ready(TIMER_STEP_SECONDS), t.state.value)
+        t.dispose()
+    }
+
+    @Test
     fun `dispose stops the ticking`() = runTest {
         val t = timer(600)
         t.start()

@@ -51,6 +51,14 @@ class KitchenTimer(
     private var tickJob: Job? = null
     private var disposed = false
 
+    /**
+     * 上一次设定的总时长。
+     *
+     * 必须单独记：`Finished` 状态不携带时长，只看当前状态的话「重新设定」
+     * 会跳回默认 5 分钟，而不是回到用户刚才设的时间——实测踩到过。
+     */
+    private var lastTotalSeconds: Int = clampDuration(initialSeconds)
+
     /** Ready → Running。用户点「开始」时调用。 */
     fun start() {
         if (disposed) return
@@ -81,8 +89,11 @@ class KitchenTimer(
     fun adjust(deltaSeconds: Int) {
         if (disposed) return
         when (val current = _state.value) {
-            is TimerState.Ready ->
-                _state.value = TimerState.Ready(clampDuration(current.seconds + deltaSeconds))
+            is TimerState.Ready -> {
+                val next = clampDuration(current.seconds + deltaSeconds)
+                lastTotalSeconds = next
+                _state.value = TimerState.Ready(next)
+            }
 
             is TimerState.Running -> {
                 val next = clampDuration(current.remainingSeconds + deltaSeconds)
@@ -105,17 +116,11 @@ class KitchenTimer(
         startTicking(duration, duration)
     }
 
-    /** 回到可重新设定的状态，保留上一次的总时长作为预填。 */
+    /** 回到可重新设定的状态，预填上一次设定的总时长。 */
     fun reset() {
         if (disposed) return
-        val previousTotal = when (val current = _state.value) {
-            is TimerState.Running -> current.totalSeconds
-            is TimerState.Paused -> current.totalSeconds
-            is TimerState.Ready -> current.seconds
-            TimerState.Idle, TimerState.Finished -> TIMER_DEFAULT_SECONDS
-        }
         stopTicking()
-        _state.value = TimerState.Ready(clampDuration(previousTotal))
+        _state.value = TimerState.Ready(lastTotalSeconds)
     }
 
     /** 取消计时协程。必须在窗口关闭时调用。 */
@@ -125,6 +130,7 @@ class KitchenTimer(
     }
 
     private fun startTicking(remaining: Int, total: Int) {
+        lastTotalSeconds = total
         stopTicking()
         _state.value = TimerState.Running(remaining, total)
         tickJob = scope.launch {
