@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.illusion.cookflow"
+    namespace = "tech.illusion.cookflow"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.illusion.cookflow"
+        applicationId = "tech.illusion.cookflow"
         minSdk = 35
         targetSdk = 35
         versionCode = 1

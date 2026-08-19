@@ -563,7 +563,7 @@ const val TIMER_DEFAULT_SECONDS = 5 * 60
 **2. `Subwindow` 与 `AlertDialog` 是独立的 spatial 窗口，`adb screencap` 抓不到。** `pico-cli capture screenshot` 只合成主窗表面，截图里看不见它们**不代表没生效**。验证必须改用窗口管理器证据：
 
 ```bash
-pico-cli shell "dumpsys window windows" | grep -A4 com.illusion.cookflow
+pico-cli shell "dumpsys window windows" | grep -A4 tech.illusion.cookflow
 ```
 
 实测：
