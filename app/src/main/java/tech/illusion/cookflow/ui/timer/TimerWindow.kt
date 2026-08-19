@@ -129,7 +129,7 @@ fun TimerWindow(bundle: Bundle? = null) {
 
         // 时长可调：预填只是建议值，火力和锅具不同结果差很多。
         // 顺序按使用频率排：秒级微调最常用（爆香、焯水），5 分钟级最少用。
-        // 每对都是「加」在前——调长比调短常见。
+        // 每对「减」在前、「加」在后，与数轴方向一致。
         if (state.isAdjustable) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -140,20 +140,20 @@ fun TimerWindow(bundle: Bundle? = null) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ButtonChip(
-                        label = { Text("+10秒") },
-                        onClick = { timer.adjust(TIMER_FINE_STEP_SECONDS) },
-                    )
-                    ButtonChip(
                         label = { Text("−10秒") },
                         onClick = { timer.adjust(-TIMER_FINE_STEP_SECONDS) },
                     )
                     ButtonChip(
-                        label = { Text("+1分") },
-                        onClick = { timer.adjust(TIMER_STEP_SECONDS) },
+                        label = { Text("+10秒") },
+                        onClick = { timer.adjust(TIMER_FINE_STEP_SECONDS) },
                     )
                     ButtonChip(
                         label = { Text("−1分") },
                         onClick = { timer.adjust(-TIMER_STEP_SECONDS) },
+                    )
+                    ButtonChip(
+                        label = { Text("+1分") },
+                        onClick = { timer.adjust(TIMER_STEP_SECONDS) },
                     )
                 }
                 Row(
@@ -161,12 +161,12 @@ fun TimerWindow(bundle: Bundle? = null) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ButtonChip(
-                        label = { Text("+5分") },
-                        onClick = { timer.adjust(FIVE_MINUTES) },
-                    )
-                    ButtonChip(
                         label = { Text("−5分") },
                         onClick = { timer.adjust(-FIVE_MINUTES) },
+                    )
+                    ButtonChip(
+                        label = { Text("+5分") },
+                        onClick = { timer.adjust(FIVE_MINUTES) },
                     )
                 }
             }
