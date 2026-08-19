@@ -26,8 +26,15 @@ object CookFlowDimens {
     /** 任何可点击元素的最小边长。 */
     val hitTargetMin: Dp = 72.dp
 
-    /** Cooking 页上一步/下一步按钮的高度——比 hitTargetMin 更大。 */
-    val navButtonHeight: Dp = 96.dp
+    /**
+     * Cooking 页上一步/下一步按钮尺寸。
+     *
+     * 96dp 高 + 撑满整宽实测视觉过重，两个巨型胶囊会压过步骤正文。
+     * 收到 64×260dp——仍远大于常规 2D 按钮（做饭时视线抖、距离远），
+     * 但不再抢走正文的视觉重心。
+     */
+    val navButtonHeight: Dp = 64.dp
+    val navButtonWidth: Dp = 260.dp
 
     val screenPadding: Dp = 40.dp
     val gridSpacing: Dp = 24.dp

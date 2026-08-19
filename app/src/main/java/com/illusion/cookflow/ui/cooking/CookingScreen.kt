@@ -11,8 +11,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import android.os.Bundle
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.illusion.cookflow.domain.TIMER_DEFAULT_SECONDS
+import com.illusion.cookflow.ui.timer.TIMER_ARG_LABEL
+import com.illusion.cookflow.ui.timer.TIMER_ARG_SECONDS
+import com.illusion.cookflow.ui.timer.TIMER_WINDOW_ID
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.illusion.cookflow.data.AssetImageLoader
 import com.illusion.cookflow.domain.CookingSession
-import com.illusion.cookflow.domain.TimerState
 import com.illusion.cookflow.ui.theme.CookFlowDimens
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonChip
@@ -39,8 +48,10 @@ fun CookingScreen(
 ) {
     val index by session.currentIndex.collectAsState()
     val finished by session.isFinished.collectAsState()
-    val timer by session.timer.collectAsState()
     val steps = session.recipe.steps
+    val spatialNavigator = LocalSpatialNavigator.current
+    // 每个计时器窗口需要唯一 tag，否则 openWindowContainer 会复用同一个窗口
+    var timerSerial by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(finished) {
         if (finished) onFinish(session.elapsedSeconds())
@@ -57,11 +68,39 @@ fun CookingScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ButtonChip(label = { Text("← 退出") }, onClick = onBack)
-            Text(
-                text = session.recipe.name,
-                style = PicoTheme.typography.titleMedium,
-                color = PicoTheme.colorScheme.labelSecondary,
-            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = session.recipe.name,
+                    style = PicoTheme.typography.titleMedium,
+                    color = PicoTheme.colorScheme.labelSecondary,
+                )
+                // 每次点击都开一个新的计时器窗口：tag 唯一 -> "new" 模式。
+                // 因此可以同时跑多个计时器，且它们不随步骤切换消失。
+                ButtonChip(
+                    label = { Text("⏱ 计时器") },
+                    onClick = {
+                        val step = steps[index]
+                        val suggested = step.durationSeconds
+                            ?.takeIf { it > 0 && !step.longWait }
+                            ?: TIMER_DEFAULT_SECONDS
+                        spatialNavigator.openWindowContainer(
+                            TIMER_WINDOW_ID,
+                            "timer-${'$'}{timerSerial++}",
+                            Bundle().apply {
+                                putInt(TIMER_ARG_SECONDS, suggested)
+                                putString(
+                                    TIMER_ARG_LABEL,
+                                    "${'$'}{session.recipe.name} · 第${'$'}{index + 1}步",
+                                )
+                            },
+                        )
+                    },
+                )
+            }
         }
 
         Column(
@@ -91,39 +130,35 @@ fun CookingScreen(
 
         // 上一步/下一步固定在底部同一位置，不随正文长度或有无步骤图跳动——
         // 用户不必重新寻找按钮（spec §8.6）
+        // 按钮不撑满整宽：撑满时两个巨型胶囊会压过步骤正文，视觉失衡。
+        // 位置仍然固定在底部，换步骤时不跳动（spec §8.6）。
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
         ) {
             Button(
                 onClick = { session.previous() },
                 enabled = index > 0,
-                modifier = Modifier.weight(1f).height(CookFlowDimens.navButtonHeight),
+                modifier = Modifier
+                    .width(CookFlowDimens.navButtonWidth)
+                    .height(CookFlowDimens.navButtonHeight),
             ) {
-                Text(text = "上一步", style = PicoTheme.typography.titleLarge)
+                Text(text = "上一步", style = PicoTheme.typography.titleMedium)
             }
             Button(
                 onClick = { session.next() },
-                modifier = Modifier.weight(1f).height(CookFlowDimens.navButtonHeight),
+                modifier = Modifier
+                    .width(CookFlowDimens.navButtonWidth)
+                    .height(CookFlowDimens.navButtonHeight),
             ) {
                 Text(
                     text = if (index == steps.lastIndex) "完成" else "下一步",
-                    style = PicoTheme.typography.titleLarge,
+                    style = PicoTheme.typography.titleMedium,
                 )
             }
         }
     }
 
-    // 计时器不是 Idle 时才挂出侧窗
-    if (timer != TimerState.Idle) {
-        TimerSubwindow(
-            state = timer,
-            onPause = { session.pauseTimer() },
-            onResume = { session.resumeTimer() },
-            onAddMinute = { session.addMinute() },
-            onDismiss = { session.dismissTimer() },
-        )
-    }
 }
 
 /**

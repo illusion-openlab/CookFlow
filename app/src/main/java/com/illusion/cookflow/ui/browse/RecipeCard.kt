@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import com.illusion.cookflow.data.AssetImageLoader
 import com.illusion.cookflow.domain.RecipeSummary
 import com.illusion.cookflow.ui.theme.CookFlowDimens
-import com.pico.spatial.ui.design.Badge
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,14 +102,5 @@ fun RecipeCard(
             )
         }
 
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Badge 而不是 Chip：食材标签不可点击，Chip 的三个变体全是交互式的
-            summary.topIngredients.forEach { ingredient ->
-                Badge { Text(text = ingredient, style = PicoTheme.typography.labelSmall) }
-            }
-        }
     }
 }

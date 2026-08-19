@@ -3,7 +3,7 @@
 **日期**：2026-08-18
 **平台**：PICO OS 6 / PICO Spatial SDK 6.0（Kotlin + SpatialUI）
 **状态**：已批准，待实现计划
-**修订**：v7 — 记录实现期发现的平台事实（见 §8.7）；v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
+**修订**：v8 — 计时器重构为独立 WindowContainer、可多个并存、手动开始、时长可调；修复复合中文数字解析；卡片去掉食材标签（见 §14）；v7 — 记录实现期发现的平台事实（见 §8.7）；v6 — 体积与图片数改用构建实跑实测值；v5 — 覆盖率数字改用最终解析器实测值（原为原型值）；v4 — 数据层由 SQLite/Room 改为单 JSON asset + 内存搜索（274 KB，见 §4.8/§5）；v3 — 仅收录有图菜谱（181 道）；v2 — 数据源由 MIRecipe 改为 HowToCook（见 §3）
 
 ---
 
@@ -452,47 +452,66 @@ data class RecipeSummary(
 
 ## 7. 状态与生命周期
 
-```kotlin
-sealed interface TimerState {
-    data object Idle : TimerState
-    data class Running(val remainingSeconds: Int, val totalSeconds: Int) : TimerState
-    data class Paused(val remainingSeconds: Int, val totalSeconds: Int) : TimerState
-    data object Finished : TimerState
-}
+职责一分为二：`CookingSession` 只管步骤游标，`KitchenTimer` 管计时。两者互不知晓——这正是「切步骤计时器不消失」的结构保证。
 
+### 7.1 CookingSession（步骤游标）
+
+```kotlin
 class CookingSession(
     val recipe: Recipe,
     private val scope: CoroutineScope,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val currentIndex: StateFlow<Int>
-    val timer: StateFlow<TimerState>
-    val startedAtMillis: Long          // 用于 Done 页「实际用时」
-
-    fun next()
-    fun prev()
-    fun goTo(index: Int)
-    fun pauseTimer()
-    fun resumeTimer()
-    fun addMinute()
-    fun dismissTimer()
-    fun dispose()   // 取消所有协程 —— 必须
+    val isFinished: StateFlow<Boolean>
+    val currentStep: Step
+    fun next() / previous() / goTo(index: Int)
+    fun elapsedSeconds(): Int      // Done 页「实际用时」
+    fun dispose()
 }
+```
+
+- 首步 `previous()` 无效；末步 `next()` → `isFinished = true`，索引不越界
+- `goTo` 越界值被 clamp
+- 当前实现不持有协程，但保留 `dispose()`：调用方的 `DisposableEffect` 已接好，将来加入会话级异步行为不需要改接线
+
+### 7.2 KitchenTimer（一个窗口一个）
+
+```kotlin
+sealed interface TimerState {
+    data object Idle
+    data class Ready(val seconds: Int)                                   // 已备好，等用户点开始
+    data class Running(val remainingSeconds: Int, val totalSeconds: Int)
+    data class Paused(val remainingSeconds: Int, val totalSeconds: Int)
+    data object Finished
+}
+
+class KitchenTimer(initialSeconds: Int = TIMER_DEFAULT_SECONDS, scope: CoroutineScope) {
+    val state: StateFlow<TimerState>
+    fun start() / pause() / resume()
+    fun adjust(deltaSeconds: Int)
+    fun restart(seconds: Int = TIMER_STEP_SECONDS)
+    fun reset()
+    fun dispose()
+}
+
+const val TIMER_STEP_SECONDS = 60          // 粗步进
+const val TIMER_FINE_STEP_SECONDS = 10     // 细步进
+const val TIMER_MIN_SECONDS = 10
+const val TIMER_MAX_SECONDS = 4 * 3600
+const val TIMER_DEFAULT_SECONDS = 5 * 60
 ```
 
 **行为契约**
 
-- 进入某步时，若 `durationSeconds != null && !longWait` → **自动启动** Timer
-- 若 `longWait == true` → 不启动 Timer，改为显示等待提示文案
-- 切换步骤时，取消上一步未完成的 Timer
-- 在最后一步点「下一步」→ 进入 Done
-- Timer 实现为**单个 1 秒 tick 的 coroutine**，不是每帧回调
-- Timer 归零：交互音效 + `Snack` 提示 + Subwindow 变色（全为 2D UI 能力，不涉及 ECS）
+- **不自动开始。** 新建时进入 `Ready(预填秒数)`，用户点「开始计时」才走 `Running`。步骤里的「炒 3 分钟」只是参考值，实际取决于火力、锅具、食材量；自动起表会让用户还没下锅就开始倒计时。
+- **时长可调。** `adjust()` 在 `Ready` / `Running` / `Paused` 三态都生效。UI 分两行提供：`−5分 −1分 +1分 +5分` 与 `−10秒 +10秒`——爆香、焯水这类短工序差 10 秒就是差很多，而 420dp 宽的窗口放不下一行六个 chip。所有时长经 `[TIMER_MIN_SECONDS, TIMER_MAX_SECONDS]` clamp。
+- **预填值来源**：打开窗口时由烹饪页把当前步骤的 `durationSeconds` 通过 Bundle 传入；该步没有可解析时长、或属于 `longWait` 时用 `TIMER_DEFAULT_SECONDS`（5 分钟）。给「冷藏过夜」摆 8 小时倒计时没有实用意义。
+- 计时实现为**单个 1 秒 tick 的 coroutine**，不是每帧回调
+- `reset()` 回到 `Ready` 并保留上一次的总时长；`restart()` 用于归零后再计一段
+- `dispose()` 必须在窗口关闭时调用（`DisposableEffect`）
 
-**生命周期清理（SDK 硬规则）**
-
-`dispose()` 必须在容器关闭 / `onStop` 时调用，取消所有协程。任何启动协程、注册监听、打开容器的代码都必须有配对的清理路径。
-
----
+**多个计时器互不干扰**已由单测锁定：两个计时器并行计数、暂停其一不影响另一。
 
 ## 8. 界面
 
@@ -678,3 +697,45 @@ PICO 模拟器实跑，逐界面截图取证，走 `spatial-app-dev-workflow`：
 - **补入其余 187 道无图菜谱**（需启用排版卡片形态，或补图）
 - 用 MIRecipe 的 23,964 道纯文字菜谱扩充菜谱量（项目开源+署名后此路已通，见 §3.4）
 - 为无图菜谱补图（AI 生成或外部图源）
+
+---
+
+## 14. v8 变更：来自真机使用反馈
+
+这六项都是在 PICO 上真正戴着头显用过之后提出的，理由记录在此，避免以后被「优化」回去。
+
+### 14.1 计时器改为独立窗口，可多个并存
+
+见 §2.3。原 Subwindow 方案只能挂一个计时器且与主窗绑定，切步骤就消失——而锅里的东西还在煮。
+
+### 14.2 计时器不自动开始
+
+见 §7.2。步骤文本里的时间是参考值不是事实，自动起表会在用户还没下锅时就开始倒计时。
+
+### 14.3 计时时长可调
+
+见 §7.2。分钟行 `−5分 −1分 +1分 +5分` + 秒行 `−10秒 +10秒`，开始前和进行中都能改。火力、锅具、食材量都会让实际时间偏离建议值。
+
+### 14.4 修复复合中文数字解析（数据 bug）
+
+原实现只认单字 `一`…`十`，复合写法全部算错且都是**严重低估**：
+
+| 输入 | 修复前 | 修复后 |
+|---|---|---|
+| `腌制二十分钟` | 600s（匹配到 `十`） | **1200s** |
+| `煮十五分钟` | 300s（匹配到 `五`） | **900s** |
+| `压三十分钟` | 600s | **1800s** |
+| `焖二十五分钟` | 300s | **1500s** |
+
+实测影响 9 个步骤（`烤鱼`、`老妈蹄花`、`贵州辣子鸡`、`香辣鸡爪煲` 等）。修复方式：`CN_NUMBER` 正则支持 1–99 的 `[数]十[数]` 结构 + `_chinese_to_int()` 按十位/个位拆解。测试已锁死这些用例。
+
+**这个 bug 是用户在真机上发现的**——步骤写「腌制二十分钟」而角标显示 `⏱10分钟`。它也解释了为什么计时器必须可调：解析出的时间本身就可能是错的。
+
+### 14.5 卡片去掉食材标签
+
+`桂林十八酿` 有 7 个食材，标签溢出后被挤成右侧一列竖排文字，排版直接破掉。卡片改为只保留：成品图 + 菜名 + ★难度 + `N步 · 约M分钟`。食材信息在详情页完整呈现，列表页不需要。
+
+### 14.6 底部导航按钮改小
+
+`96dp 高 + 撑满整宽` 实测视觉过重，两个巨型胶囊压过了步骤正文。收到 `260×64dp` 并居中——仍远大于常规 2D 按钮（做饭时视线抖、距离远），但不再抢走正文的视觉重心。位置仍固定底部，换步骤不跳动。
+
