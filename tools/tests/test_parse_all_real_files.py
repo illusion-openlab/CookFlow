@@ -44,3 +44,7 @@ def test_measured_coverage_holds():
     assert sum(1 for r in parsed if r.calories is not None) == EXPECTED_FILE_COUNT
     timed = sum(1 for r in parsed if any(s.duration_seconds for s in r.steps))
     assert timed == 326, f"含可计时步骤的菜谱数应为 326，实际 {timed}"
+    # 每道菜都必须有原料——否则详情页的「原料」区会是一片空白。
+    # 只认 `-` 项目符号时这里会掉到 334/368。
+    with_tools = sum(1 for r in parsed if r.tools)
+    assert with_tools == EXPECTED_FILE_COUNT, f"有原料的菜谱应为全部，实际 {with_tools}"

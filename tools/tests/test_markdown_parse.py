@@ -76,6 +76,41 @@ def test_extracts_tips(recipe):
     assert any("大火蒸鱼" in t for t in recipe.tips)
 
 
+ASTERISK_FIXTURE = Path(__file__).parent / "fixtures" / "星号列表.md"
+
+
+def test_asterisk_bullets_are_parsed():
+    """Markdown 允许 - * + 三种项目符号。
+
+    只认 `-` 时实测 19% 的菜谱（34 道）原料与贴士全部丢失，详情页的
+    「原料」区完全空白——用户在真机上看到的正是这个。
+    """
+    recipe = parse_recipe_markdown(ASTERISK_FIXTURE.read_text(encoding="utf-8"))
+    assert recipe.tools == ["排骨", "五香粉", "料酒"]
+    assert ("排骨", "300 g") in recipe.amounts
+    assert ("五香粉", "20 g") in recipe.amounts
+    assert any("炒糖色" in t for t in recipe.tips)
+
+
+def test_paren_numbered_steps_are_parsed():
+    """有序列表允许 `1.` 与 `1)` 两种写法。"""
+    recipe = parse_recipe_markdown(ASTERISK_FIXTURE.read_text(encoding="utf-8"))
+    assert len(recipe.steps) == 2
+    assert recipe.steps[0].text.startswith("起锅烧热水")
+    assert recipe.steps[1].duration_seconds == 180
+
+
+def test_bold_markers_are_not_mistaken_for_bullets():
+    """`**粗体**` 开头的行不得被当成项目符号——`\s+` 负责挡住它。"""
+    text = (
+        "# 测试菜的做法\n\n简介。\n\n预估烹饪难度：★\n\n"
+        "## 必备原料和工具\n\n* 盐\n\n**这不是列表项**\n\n"
+        "## 操作\n\n1. 加盐\n"
+    )
+    recipe = parse_recipe_markdown(text)
+    assert recipe.tools == ["盐"]
+
+
 def test_missing_operations_section_raises():
     with pytest.raises(ParseError, match="操作"):
         parse_recipe_markdown("# 无操作的菜的做法\n\n预估烹饪难度：★\n")

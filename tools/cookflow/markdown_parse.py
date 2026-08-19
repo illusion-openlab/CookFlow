@@ -37,8 +37,14 @@ TITLE_WITH_SUFFIX = re.compile(r"^#(?!#)\s*(.+?)的做法\s*$", re.M)
 TITLE_PLAIN = re.compile(r"^#(?!#)\s*(.+?)\s*$", re.M)
 DIFFICULTY = re.compile(r"预估烹饪难度[：:]\s*(★+)")
 CALORIES = re.compile(r"预估卡路里[：:]\s*([\d.]+)")
-NUMBERED_ITEM = re.compile(r"^\s*\d+\.\s*(.+?)(?=^\s*\d+\.|\Z)", re.M | re.S)
-BULLET = re.compile(r"^\s*-\s+(.*\S)\s*$", re.M)
+# 有序列表允许 `1.` 与 `1)` 两种写法
+NUMBERED_ITEM = re.compile(
+    r"^\s*\d+[.)]\s*(.+?)(?=^\s*\d+[.)]|\Z)", re.M | re.S
+)
+# Markdown 的三种项目符号都要认。实测 19% 的菜谱用 `*` 而不是 `-`
+# （如「酱排骨」），只认 `-` 会让这些菜谱的原料与贴士全部丢失。
+# `\s+` 是必需的：它把 `**粗体**` 排除在外（`*` 后紧跟 `*` 而非空白）。
+BULLET = re.compile(r"^\s*[-*+]\s+(.*\S)\s*$", re.M)
 DEFAULT_DIFFICULTY = 1
 MAX_TIPS = 4
 

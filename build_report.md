@@ -3,7 +3,7 @@
 - Markdown 文件：368
 - 入库菜谱：181
 - 处理图片：294
-- recipes.json：371.0 KB
+- recipes.json：388.3 KB
 - 图片总计：17.92 MB
 - 含可计时步骤：161
 - 含 longWait 步骤：14
