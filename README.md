@@ -107,8 +107,9 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## 隐私政策
 
-本应用不收集任何个人信息或设备数据，未申请任何网络权限。完整条款见
-**[隐私政策](PRIVACY_POLICY_zh.md)**。
+本应用不收集任何个人信息或设备数据，未申请任何网络权限。
+
+**[隐私政策](https://illusion-openlab.github.io/CookFlow/legal/privacy-policy.html)** —— 其中给出了你可以自行核验这些说法的具体方法（`aapt2` 权限检查、源码中不存在任何持久化写入调用、无第三方 SDK）。
 
 ## 项目结构
 
