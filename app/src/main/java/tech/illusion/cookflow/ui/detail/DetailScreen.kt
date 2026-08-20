@@ -67,6 +67,7 @@ fun DetailScreen(
     var tipsExpanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
+
     Column(modifier = modifier.fillMaxSize().padding(CookFlowDimens.screenPadding)) {
         ButtonChip(label = { Text("← 返回") }, onClick = onBack)
 
